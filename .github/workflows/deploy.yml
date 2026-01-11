@@ -15,97 +15,111 @@ jobs:
   test:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
-    
+
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Validate HTML
-      uses: anishathalye/vale-action@v1
-      with:
-        files: 'src/*.html'
-    
-    - name: Check for broken links
-      run: |
-        echo "Link checking would go here"
-        # npx blc http://localhost:3000 -ro
+      - uses: actions/checkout@v4
+
+      - name: Validate HTML
+        uses: anishathalye/vale-action@v1
+        with:
+          files: 'src/*.html'
+
+      - name: Check for broken links
+        run: |
+          echo "Link checking would go here"
+          # npx blc http://localhost:3000 -ro
 
   deploy:
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    
+
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-    
-    - name: Setup SSH
-      run: |
-        mkdir -p ~/.ssh
-        echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
-        chmod 600 ~/.ssh/id_rsa
-        echo "${{ secrets.EC2_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || true
-        ssh-keyscan -H ${{ secrets.EC2_HOST }} >> ~/.ssh/known_hosts
-    
-    - name: Copy files to EC2
-      run: |
-        echo "Copying files to EC2..."
-        scp -r \
-          -o StrictHostKeyChecking=no \
-          -o UserKnownHostsFile=/dev/null \
-          ./src/* \
-          ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }}:/tmp/deploy/
-    
-    - name: Execute deployment on EC2
-      run: |
-        ssh -o StrictHostKeyChecking=no \
-            ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }} << 'EOF'
-          
-          # Create deployment directory
-          DEPLOY_DIR="/var/www/html"
-          BACKUP_DIR="/var/www/backup_$(date +%Y%m%d_%H%M%S)"
-          
-          # Backup current deployment
-          if [ -d "$DEPLOY_DIR" ]; then
-            sudo mkdir -p $BACKUP_DIR
-            sudo cp -r $DEPLOY_DIR/* $BACKUP_DIR/ 2>/dev/null || true
-          fi
-          
-          # Create directory if it doesn't exist
-          sudo mkdir -p $DEPLOY_DIR
-          
-          # Copy new files
-          sudo cp -r /tmp/deploy/* $DEPLOY_DIR/
-          
-          # Set proper permissions
-          sudo chown -R nginx:nginx $DEPLOY_DIR || true
-          sudo chown -R www-data:www-data $DEPLOY_DIR || true
-          sudo chmod -R 755 $DEPLOY_DIR
-          
-          # Restart Nginx
-          sudo systemctl restart nginx || sudo service nginx restart
-          
-          # Cleanup temp files
-          sudo rm -rf /tmp/deploy
-          
-          # Log deployment
-          echo "Deployment completed at $(date)" | sudo tee -a /var/log/deploy.log
-          
-          # Health check
-          if curl -f -s http://localhost/ > /dev/null; then
-            echo "Deployment successful! Website is up."
-          else
-            echo "Warning: Nginx might not be running properly"
-            exit 1
-          fi
-        EOF
-    
-    - name: Send deployment notification
-      if: success()
-      run: |
-        echo "✅ Deployment completed successfully!"
-        echo "🌐 Website URL: http://${{ secrets.EC2_HOST }}"
-        
-    - name: Send failure notification
-      if: failure()
-      run: |
-        echo "❌ Deployment failed!"
-        echo "Check the logs above for errors."
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # 🔹 Debug secrets presence
+      - name: Debug secrets presence
+        run: |
+          echo "EC2_HOST length: ${#EC2_HOST}"
+          echo "EC2_USERNAME length: ${#EC2_USERNAME}"
+          echo "SSH_PRIVATE_KEY length: ${#SSH_PRIVATE_KEY}"
+
+      # 🔹 Setup SSH
+      - name: Setup SSH
+        shell: bash
+        run: |
+          set -e
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+
+          printf "%s\n" "$SSH_PRIVATE_KEY" > "$HOME/.ssh/id_rsa"
+          chmod 600 "$HOME/.ssh/id_rsa"
+
+          ssh-keyscan -H "$EC2_HOST" >> "$HOME/.ssh/known_hosts"
+
+      # 🔹 Copy files to EC2
+      - name: Copy files to EC2
+        run: |
+          echo "Copying files to EC2..."
+          scp -r \
+            -o StrictHostKeyChecking=no \
+            -o UserKnownHostsFile=/dev/null \
+            ./src/* \
+            ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }}:/tmp/deploy/
+
+      # 🔹 Execute deployment on EC2
+      - name: Execute deployment on EC2
+        run: |
+          ssh -o StrictHostKeyChecking=no \
+              ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }} << 'EOF'
+
+            DEPLOY_DIR="/var/www/html"
+            BACKUP_DIR="/var/www/backup_$(date +%Y%m%d_%H%M%S)"
+
+            # Backup current deployment
+            if [ -d "$DEPLOY_DIR" ]; then
+              sudo mkdir -p $BACKUP_DIR
+              sudo cp -r $DEPLOY_DIR/* $BACKUP_DIR/ 2>/dev/null || true
+            fi
+
+            # Create directory if it doesn't exist
+            sudo mkdir -p $DEPLOY_DIR
+
+            # Copy new files
+            sudo cp -r /tmp/deploy/* $DEPLOY_DIR/
+
+            # Set permissions
+            sudo chown -R ubuntu:ubuntu $DEPLOY_DIR || true
+            sudo chmod -R 755 $DEPLOY_DIR
+
+            # Restart Nginx
+            sudo systemctl restart nginx || sudo service nginx restart
+
+            # Cleanup temp files
+            sudo rm -rf /tmp/deploy
+
+            # Log deployment
+            echo "Deployment completed at $(date)" | sudo tee -a /var/log/deploy.log
+
+            # Health check
+            if curl -f -s http://localhost/ > /dev/null; then
+              echo "Deployment successful! Website is up."
+            else
+              echo "Warning: Nginx might not be running properly"
+              exit 1
+            fi
+          EOF
+
+      # 🔹 Success notification
+      - name: Deployment Success Notification
+        if: success()
+        run: |
+          echo "✅ Deployment completed successfully!"
+          echo "🌐 Website URL: http://${{ secrets.EC2_HOST }}"
+
+      # 🔹 Failure notification
+      - name: Deployment Failure Notification
+        if: failure()
+        run: |
+          echo "❌ Deployment failed!"
+          echo "Check the logs above for errors."
