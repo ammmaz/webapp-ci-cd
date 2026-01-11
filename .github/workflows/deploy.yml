@@ -52,10 +52,13 @@ jobs:
           mkdir -p "$HOME/.ssh"
           chmod 700 "$HOME/.ssh"
 
+          # Write private key safely
           printf "%s\n" "$SSH_PRIVATE_KEY" > "$HOME/.ssh/id_rsa"
           chmod 600 "$HOME/.ssh/id_rsa"
 
+          # Add host key
           ssh-keyscan -H "$EC2_HOST" >> "$HOME/.ssh/known_hosts"
+
 
       # 🔹 Copy files to EC2
       - name: Copy files to EC2
