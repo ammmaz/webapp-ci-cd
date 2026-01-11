@@ -1,111 +1,49 @@
-name: Deploy to EC2
-
-on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
-
-env:
-  EC2_HOST: ${{ secrets.EC2_HOST }}
-  EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
-  PROJECT_NAME: "my-webapp"
-
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
-    
-    steps:
-    - uses: actions/checkout@v4
-    
-    - name: Validate HTML
-      uses: anishathalye/vale-action@v1
-      with:
-        files: 'src/*.html'
-    
-    - name: Check for broken links
-      run: |
-        echo "Link checking would go here"
-        # npx blc http://localhost:3000 -ro
-
-  deploy:
-    runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-    
-    - name: Setup SSH
-      run: |
-        mkdir -p ~/.ssh
-        echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
-        chmod 600 ~/.ssh/id_rsa
-        echo "${{ secrets.EC2_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || true
-        ssh-keyscan -H ${{ secrets.EC2_HOST }} >> ~/.ssh/known_hosts
-    
-    - name: Copy files to EC2
-      run: |
-        echo "Copying files to EC2..."
-        scp -r \
-          -o StrictHostKeyChecking=no \
-          -o UserKnownHostsFile=/dev/null \
-          ./src/* \
-          ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }}:/tmp/deploy/
-    
-    - name: Execute deployment on EC2
-      run: |
-        ssh -o StrictHostKeyChecking=no \
-            ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }} << 'EOF'
-          
-          # Create deployment directory
-          DEPLOY_DIR="/var/www/html"
-          BACKUP_DIR="/var/www/backup_$(date +%Y%m%d_%H%M%S)"
-          
-          # Backup current deployment
-          if [ -d "$DEPLOY_DIR" ]; then
-            sudo mkdir -p $BACKUP_DIR
-            sudo cp -r $DEPLOY_DIR/* $BACKUP_DIR/ 2>/dev/null || true
-          fi
-          
-          # Create directory if it doesn't exist
-          sudo mkdir -p $DEPLOY_DIR
-          
-          # Copy new files
-          sudo cp -r /tmp/deploy/* $DEPLOY_DIR/
-          
-          # Set proper permissions
-          sudo chown -R nginx:nginx $DEPLOY_DIR || true
-          sudo chown -R www-data:www-data $DEPLOY_DIR || true
-          sudo chmod -R 755 $DEPLOY_DIR
-          
-          # Restart Nginx
-          sudo systemctl restart nginx || sudo service nginx restart
-          
-          # Cleanup temp files
-          sudo rm -rf /tmp/deploy
-          
-          # Log deployment
-          echo "Deployment completed at $(date)" | sudo tee -a /var/log/deploy.log
-          
-          # Health check
-          if curl -f -s http://localhost/ > /dev/null; then
-            echo "Deployment successful! Website is up."
-          else
-            echo "Warning: Nginx might not be running properly"
-            exit 1
-          fi
-        EOF
-    
-    - name: Send deployment notification
-      if: success()
-      run: |
-        echo "✅ Deployment completed successfully!"
-        echo "🌐 Website URL: http://${{ secrets.EC2_HOST }}"
-        
-    - name: Send failure notification
-      if: failure()
-      run: |
-        echo "❌ Deployment failed!"
-        echo "Check the logs above for errors."
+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

@@ -1,5 +1,5 @@
 name: Deploy to EC2
- 
+
 on:
   push:
     branches: [ main ]
@@ -34,47 +34,34 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
 
     steps:
+      # 1️⃣ Checkout code
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # 🔹 Debug secrets presence
+      # 2️⃣ Debug secrets
       - name: Debug secrets presence
         run: |
           echo "EC2_HOST length: ${#EC2_HOST}"
           echo "EC2_USERNAME length: ${#EC2_USERNAME}"
           echo "SSH_PRIVATE_KEY length: ${#SSH_PRIVATE_KEY}"
 
-      # 🔹 Setup SSH
+      # 3️⃣ Setup SSH agent with private key
       - name: Setup SSH
-        shell: bash
-        run: |
-          set -e
-          mkdir -p "$HOME/.ssh"
-          chmod 700 "$HOME/.ssh"
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: |
+            ${{ secrets.MY_KEY }}
 
-          # Write private key safely
-          printf "%s\n" "$SSH_PRIVATE_KEY" > "$HOME/.ssh/id_rsa"
-          chmod 600 "$HOME/.ssh/id_rsa"
-
-          # Add host key
-          ssh-keyscan -H "$EC2_HOST" >> "$HOME/.ssh/known_hosts"
-
-
-      # 🔹 Copy files to EC2
+      # 4️⃣ Copy files to EC2
       - name: Copy files to EC2
         run: |
           echo "Copying files to EC2..."
-          scp -r \
-            -o StrictHostKeyChecking=no \
-            -o UserKnownHostsFile=/dev/null \
-            ./src/* \
-            ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }}:/tmp/deploy/
+          scp -r ./src/* ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }}:/tmp/deploy/
 
-      # 🔹 Execute deployment on EC2
+      # 5️⃣ Execute deployment on EC2
       - name: Execute deployment on EC2
         run: |
-          ssh -o StrictHostKeyChecking=no \
-              ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }} << 'EOF'
+          ssh ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }} << 'EOF'
 
             DEPLOY_DIR="/var/www/html"
             BACKUP_DIR="/var/www/backup_$(date +%Y%m%d_%H%M%S)"
@@ -85,20 +72,20 @@ jobs:
               sudo cp -r $DEPLOY_DIR/* $BACKUP_DIR/ 2>/dev/null || true
             fi
 
-            # Create directory if it doesn't exist
+            # Create deployment directory if it doesn't exist
             sudo mkdir -p $DEPLOY_DIR
 
             # Copy new files
             sudo cp -r /tmp/deploy/* $DEPLOY_DIR/
 
-            # Set permissions
+            # Set ownership and permissions
             sudo chown -R ubuntu:ubuntu $DEPLOY_DIR || true
             sudo chmod -R 755 $DEPLOY_DIR
 
-            # Restart Nginx
+            # Restart Nginx safely
             sudo systemctl restart nginx || sudo service nginx restart
 
-            # Cleanup temp files
+            # Cleanup temp deployment files
             sudo rm -rf /tmp/deploy
 
             # Log deployment
@@ -113,14 +100,14 @@ jobs:
             fi
           EOF
 
-      # 🔹 Success notification
+      # 6️⃣ Deployment Success Notification
       - name: Deployment Success Notification
         if: success()
         run: |
           echo "✅ Deployment completed successfully!"
           echo "🌐 Website URL: http://${{ secrets.EC2_HOST }}"
 
-      # 🔹 Failure notification
+      # 7️⃣ Deployment Failure Notification
       - name: Deployment Failure Notification
         if: failure()
         run: |
